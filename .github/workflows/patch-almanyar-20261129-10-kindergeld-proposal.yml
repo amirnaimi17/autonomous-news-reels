@@ -1,0 +1,88 @@
+name: Patch Almanyar Kindergeld visual meaning
+on:
+  push:
+    branches: ["runs/almanyar-20261129-10-kindergeld-proposal"]
+    paths: [".github/workflows/patch-almanyar-20261129-10-kindergeld-proposal.yml"]
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: runs/almanyar-20261129-10-kindergeld-proposal
+      - name: Install patch dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg curl
+          python3 -m pip install --user pillow
+          curl --fail --location --retry 3 --output Vazirmatn-Bold.ttf https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf
+      - name: Create corrected pending-approval scene
+        run: |
+          python3 - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          W,H=1080,1920; fp="Vazirmatn-Bold.ttf"
+          F68=ImageFont.truetype(fp,68); F56=ImageFont.truetype(fp,56); F46=ImageFont.truetype(fp,46)
+          def gradient(a,b):
+            im=Image.new("RGB",(W,H),a); px=im.load()
+            for y in range(H):
+              t=y/(H-1); col=tuple(int(a[k]*(1-t)+b[k]*t) for k in range(3))
+              for x in range(W): px[x,y]=col
+            return im
+          def centered(d,items,y,font,fill="white",gap=22):
+            for s in items:
+              box=d.textbbox((0,0),s,font=font,direction="rtl"); h=box[3]-box[1]
+              d.text((W//2,y+h//2),s,font=font,fill=fill,direction="rtl",anchor="mm"); y+=h+gap
+          im=gradient((92,24,29),(156,38,45)); d=ImageDraw.Draw(im)
+          for y,label in ((170,"بوندستاگ"),(470,"بوندسرات")):
+            d.rounded_rectangle((140,y,940,y+220),45,fill=(255,247,237),outline=(254,202,202),width=7)
+            d.ellipse((185,y+40,335,y+190),fill=(245,158,11))
+            d.text((260,y+112),"…",font=F68,fill="white",anchor="mm")
+            d.text((870,y+110),label,font=F68,fill=(92,24,29),direction="rtl",anchor="rm")
+          d.line((540,720,540,900),fill=(254,202,202),width=12)
+          d.polygon([(500,860),(580,860),(540,940)],fill=(254,202,202))
+          d.rounded_rectangle((70,960,1010,1800),55,fill=(70,12,16),outline=(254,226,226),width=4)
+          centered(d,["تا تصویب نهایی:"],1050,F56,fill=(254,202,202))
+          centered(d,["مبلغ قطعی ۲۵۹ یوروست"],1210,F68)
+          d.rounded_rectangle((150,1480,930,1640),35,fill=(34,197,94))
+          d.text((540,1560),"افزایش را قطعی حساب نکن",font=F46,fill="white",direction="rtl",anchor="mm")
+          im.save("scene-4-fixed.png")
+          PY
+      - name: Patch final scene and validate
+        run: |
+          set -euo pipefail
+          src=deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+          test -s "$src"
+          boundary=$(ffmpeg -hide_banner -i "$src" -filter_complex "select='gt(scene,0.22)',showinfo" -f null - 2>&1 | sed -n 's/.*pts_time:\([0-9.]*\).*/\1/p' | tail -1)
+          total=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
+          python3 -c "b=float('$boundary'); t=float('$total'); assert 42 < b < 45 and 54 < t < 58 and t>b"
+          taildur=$(python3 -c "print(float('$total')-float('$boundary'))")
+          ffmpeg -hide_banner -loglevel error -y -i "$src" -t "$boundary" -c copy head.mp4
+          ffmpeg -hide_banner -loglevel error -y -loop 1 -framerate 30 -i scene-4-fixed.png -i "$src"             -filter_complex "[0:v]scale=1200:2134,zoompan=z='min(zoom+0.00065,1.07)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,format=yuv420p[v];[1:a]atrim=start=$boundary,asetpts=PTS-STARTPTS[a]"             -map "[v]" -map "[a]" -t "$taildur" -c:v libx264 -preset medium -crf 19 -c:a aac -b:a 192k -movflags +faststart tail.mp4
+          printf "file 'head.mp4'\nfile 'tail.mp4'\n" > list.txt
+          ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i list.txt -c copy patched.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 patched.mp4)" = 1080
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 patched.mp4)" = 1920
+          test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 patched.mp4)" = audio
+          ffmpeg -v error -i patched.mp4 -f null -
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 patched.mp4)
+          python3 -c "d=float('$duration'); assert 54 < d < 58, d"
+          mv patched.mp4 "$src"
+          ffprobe -v error -show_entries format=duration,size -of json "$src"
+          sha256sum "$src"
+      - name: Commit corrected delivery
+        run: |
+          git config user.name "Almanyar Automation"
+          git config user.email "actions@users.noreply.github.com"
+          git add deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+          git commit -m "Replace misleading approval icons with pending state"
+          git push origin HEAD:runs/almanyar-20261129-10-kindergeld-proposal
+      - name: Upload corrected artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: almanyar-20261129-10-kindergeld-proposal-fixed
+          path: deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+          if-no-files-found: error
+          retention-days: 3
