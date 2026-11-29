@@ -1,0 +1,159 @@
+name: Build Almanyar Kindergeld proposal reel
+on:
+  push:
+    branches: ["runs/almanyar-20261129-10-kindergeld-proposal"]
+    paths: [".github/workflows/almanyar-20261129-10-kindergeld-proposal.yml"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: runs/almanyar-20261129-10-kindergeld-proposal
+      - name: Install rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg curl
+          python3 -m pip install --user pillow
+          curl --fail --location --retry 3 --output Vazirmatn-Bold.ttf https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf
+      - name: Generate Aran narration
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,time,urllib.error,urllib.request
+          key=os.environ.get("ELEVENLABS_API_KEY")
+          if not key: raise SystemExit("ELEVENLABS_API_KEY is unavailable to this run.")
+          lines=[
+            "این خبر را شاید دیده باشی: کیندرگِلد قرار است از سال دو هزار و بیست و هفت بشود ماهی دویست و شصت و هفت یورو. اما یک نکته مهم هست: این عدد هنوز قانون نهایی نیست.",
+            "الان، مبلغ رسمی کیندرگِلد در آلمان برای هر فرزند ماهی دویست و پنجاه و نه یورو است. طرح دولت می‌خواهد آن را در سال دو هزار و بیست و هفت به دویست و شصت و هفت، و در سال دو هزار و بیست و هشت به دویست و هفتاد و دو یورو برساند.",
+            "این افزایش بخشی از اصلاح مالیات بر درآمد است که برای خانواده‌ها و درآمدهای کم و متوسط طراحی شده. ولی خود دولت هم نوشته که طرح هنوز در روند پارلمانی است.",
+            "یعنی باید اول بوندستاگ و بوندسرات تصویبش کنند. پس فعلاً مبلغ قطعی همان دویست و پنجاه و نه یوروست؛ افزایش هشت یورویی را هنوز درآمد قطعی حساب نکن."
+          ]
+          out=pathlib.Path("narration"); out.mkdir(exist_ok=True)
+          for i,text in enumerate(lines,1):
+            payload={"text":text,"model_id":"eleven_v4","language_code":"fa","apply_text_normalization":"off","voice_settings":{"speed":1.0,"style":0}}
+            for attempt in range(1,5):
+              req=urllib.request.Request("https://api.elevenlabs.io/v1/text-to-speech/PEdcOLzbXYhL8IKOswXB?output_format=mp3_44100_128",json.dumps(payload,ensure_ascii=False).encode(),{"xi-api-key":key,"Content-Type":"application/json","Accept":"audio/mpeg"})
+              try:
+                with urllib.request.urlopen(req,timeout=60) as response:
+                  data=response.read(); ctype=response.headers.get("Content-Type","")
+                  if not data or not ctype.startswith("audio/"): raise RuntimeError("response was not audio")
+                (out/f"scene-{i}.mp3").write_bytes(data)
+                print(f"scene {i}: narration ready ({len(data)} bytes)")
+                break
+              except (urllib.error.URLError,urllib.error.HTTPError,TimeoutError,RuntimeError) as exc:
+                code=getattr(exc,"code",None)
+                if code and 400<=code<500 and code!=429: raise SystemExit(f"scene {i}: permanent ElevenLabs HTTP {code}") from None
+                if attempt==4: raise SystemExit(f"scene {i}: narration failed after 4 attempts: {type(exc).__name__}") from None
+                time.sleep(5)
+          PY
+      - name: Create four distinct Persian scenes
+        run: |
+          python3 - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          import pathlib
+          W,H=1080,1920; fp="Vazirmatn-Bold.ttf"
+          F110=ImageFont.truetype(fp,110); F82=ImageFont.truetype(fp,82); F68=ImageFont.truetype(fp,68)
+          F56=ImageFont.truetype(fp,56); F46=ImageFont.truetype(fp,46); F38=ImageFont.truetype(fp,38)
+          def gradient(a,b):
+            im=Image.new("RGB",(W,H),a); px=im.load()
+            for y in range(H):
+              t=y/(H-1); col=tuple(int(a[k]*(1-t)+b[k]*t) for k in range(3))
+              for x in range(W): px[x,y]=col
+            return im
+          def centered(d,items,y,font,fill="white",gap=22):
+            for s in items:
+              box=d.textbbox((0,0),s,font=font,direction="rtl")
+              h=box[3]-box[1]
+              d.text((W//2,y+h//2),s,font=font,fill=fill,direction="rtl",anchor="mm")
+              y+=h+gap
+            return y
+          out=pathlib.Path("scenes"); out.mkdir(exist_ok=True)
+          # 1: phone headline and warning
+          im=gradient((18,34,64),(35,74,120)); d=ImageDraw.Draw(im)
+          d.rounded_rectangle((250,100,830,960),70,fill=(245,248,255),outline=(125,211,252),width=10)
+          d.rounded_rectangle((465,130,615,150),10,fill=(71,85,105))
+          d.ellipse((430,260,650,480),fill=(250,204,21)); d.text((540,370),"€",font=F110,fill=(30,64,100),anchor="mm")
+          centered(d,["کیندرگِلد","۲۶۷ یورو؟"],540,F82,fill=(22,54,92),gap=15)
+          d.rounded_rectangle((310,790,770,900),30,fill=(239,68,68))
+          d.text((540,845),"هنوز قطعی نیست",font=F46,fill="white",direction="rtl",anchor="mm")
+          d.rounded_rectangle((60,1060,1020,1790),55,fill=(8,24,47),outline=(186,230,253),width=4)
+          centered(d,["افزایش برای ۲۰۲۷","هنوز قانون نهایی نشده"],1170,F68)
+          centered(d,["اول باید روند پارلمانی کامل شود"],1510,F46,fill=(186,230,253))
+          im.save(out/"scene-1.png")
+          # 2: family and amount ladder
+          im=gradient((58,24,90),(124,58,150)); d=ImageDraw.Draw(im)
+          # simple family silhouettes
+          d.ellipse((180,130,360,310),fill=(250,204,21)); d.ellipse((450,90,650,290),fill=(248,113,113)); d.ellipse((740,150,880,290),fill=(125,211,252))
+          d.rounded_rectangle((120,300,420,760),90,fill=(250,204,21))
+          d.rounded_rectangle((390,280,700,810),90,fill=(248,113,113))
+          d.rounded_rectangle((690,310,930,730),80,fill=(125,211,252))
+          d.rounded_rectangle((70,900,1010,1780),55,fill=(35,10,54),outline=(233,213,255),width=4)
+          centered(d,["مبلغ رسمی امروز"],980,F56,fill=(233,213,255))
+          centered(d,["۲۵۹ یورو"],1090,F110,fill=(250,204,21))
+          d.line((210,1370,870,1370),fill=(233,213,255),width=8)
+          centered(d,["طرح دولت: ۲۶۷ یورو در ۲۰۲۷","و ۲۷۲ یورو در ۲۰۲۸"],1450,F56)
+          im.save(out/"scene-2.png")
+          # 3: parliamentary proposal
+          im=gradient((5,68,58),(14,116,105)); d=ImageDraw.Draw(im)
+          d.polygon([(150,420),(540,140),(930,420)],fill=(204,251,241),outline=(45,212,191))
+          for x in (220,380,540,700,860):
+            d.rectangle((x-45,420,x+45,830),fill=(236,253,245))
+          d.rectangle((140,830,940,910),fill=(153,246,228))
+          d.rectangle((110,910,970,990),fill=(236,253,245))
+          d.rounded_rectangle((95,1080,985,1780),55,fill=(3,45,38),outline=(204,251,241),width=4)
+          centered(d,["این هنوز «طرح» است"],1160,F68)
+          centered(d,["بخشی از اصلاح مالیات بر درآمد","برای خانواده‌ها و درآمدهای متوسط"],1420,F50 if False else F46,fill=(204,251,241))
+          centered(d,["روند پارلمانی ادامه دارد"],1630,F46,fill=(250,204,21))
+          im.save(out/"scene-3.png")
+          # 4: two approvals and practical takeaway
+          im=gradient((92,24,29),(156,38,45)); d=ImageDraw.Draw(im)
+          for y,label in ((170,"بوندستاگ"),(470,"بوندسرات")):
+            d.rounded_rectangle((140,y,940,y+220),45,fill=(255,247,237),outline=(254,202,202),width=7)
+            d.ellipse((190,y+45,320,y+175),outline=(220,38,38),width=12)
+            d.line((225,y+110,255,y+145,300,y+75),fill=(220,38,38),width=14)
+            d.text((870,y+110),label,font=F68,fill=(92,24,29),direction="rtl",anchor="rm")
+          d.line((540,720,540,900),fill=(254,202,202),width=12)
+          d.polygon([(500,860),(580,860),(540,940)],fill=(254,202,202))
+          d.rounded_rectangle((70,960,1010,1800),55,fill=(70,12,16),outline=(254,226,226),width=4)
+          centered(d,["تا تصویب نهایی:"],1050,F56,fill=(254,202,202))
+          centered(d,["مبلغ قطعی ۲۵۹ یوروست"],1210,F68)
+          d.rounded_rectangle((150,1480,930,1640),35,fill=(34,197,94))
+          d.text((540,1560),"افزایش را قطعی حساب نکن",font=F46,fill="white",direction="rtl",anchor="mm")
+          im.save(out/"scene-4.png")
+          PY
+      - name: Render and validate MP4
+        run: |
+          set -euo pipefail
+          mkdir -p segments deliveries
+          for i in 1 2 3 4; do
+            ad=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "narration/scene-$i.mp3")
+            duration=$(python3 -c "print(round(float('$ad')+0.55,3))")
+            ffmpeg -hide_banner -loglevel error -y -loop 1 -framerate 30 -i "scenes/scene-$i.png" -i "narration/scene-$i.mp3"               -filter_complex "[0:v]scale=1200:2134,zoompan=z='min(zoom+0.00065,1.07)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,format=yuv420p[v]"               -map "[v]" -map 1:a -t "$duration" -c:v libx264 -preset medium -crf 19 -c:a aac -b:a 192k -movflags +faststart "segments/scene-$i.mp4"
+          done
+          printf "file 'scene-1.mp4'\nfile 'scene-2.mp4'\nfile 'scene-3.mp4'\nfile 'scene-4.mp4'\n" > segments/list.txt
+          ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i segments/list.txt -c copy deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 deliveries/almanyar-20261129-10-kindergeld-proposal.mp4)" = 1080
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 deliveries/almanyar-20261129-10-kindergeld-proposal.mp4)" = 1920
+          test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 deliveries/almanyar-20261129-10-kindergeld-proposal.mp4)" = audio
+          ffmpeg -v error -i deliveries/almanyar-20261129-10-kindergeld-proposal.mp4 -f null -
+          ffprobe -v error -show_entries format=duration,size -of json deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+          sha256sum deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+      - name: Commit verified delivery
+        run: |
+          git config user.name "Almanyar Automation"
+          git config user.email "actions@users.noreply.github.com"
+          git add deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+          git commit -m "Add verified Kindergeld proposal reel for 29 November"
+          git push origin HEAD:runs/almanyar-20261129-10-kindergeld-proposal
+      - name: Upload verified artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: almanyar-20261129-10-kindergeld-proposal
+          path: deliveries/almanyar-20261129-10-kindergeld-proposal.mp4
+          if-no-files-found: error
+          retention-days: 3
