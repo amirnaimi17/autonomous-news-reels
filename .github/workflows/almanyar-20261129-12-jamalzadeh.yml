@@ -88,10 +88,10 @@ jobs:
           NAVY=(8,26,54); NAVY2=(14,44,82); YELLOW=(255,196,31)
           CREAM=(250,245,231); WHITE=(255,255,255); RED=(190,43,55)
           font_path="work/Vazirmatn-Bold.ttf"
-          def rtl(s): return get_display(arabic_reshaper.reshape(s))
+          def rtl(s): return s
           def font(n): return ImageFont.truetype(font_path,n)
           def centered(d, text, y, f, fill=WHITE):
-              d.text((W//2,y), rtl(text), font=f, fill=fill, anchor="mm")
+              d.text((W//2,y), rtl(text), font=f, fill=fill, anchor="mm", direction="rtl", language="fa")
           def multiline(d, lines, y, f, fill=WHITE, gap=20):
               for line in lines:
                   centered(d,line,y,f,fill); y += f.size+gap
@@ -207,5 +207,5 @@ jobs:
           git config user.name "almanyar-reels-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "deliveries/$REEL_ID.mp4"
-          git commit -m "Add Almanyar Jamalzadeh Berlin reel for 2026-11-29 12:00"
+          git commit -m "Fix Persian layout in Almanyar Jamalzadeh Berlin reel"
           git push
