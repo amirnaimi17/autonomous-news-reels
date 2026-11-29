@@ -1,0 +1,211 @@
+name: Almanyar 2026-11-29 12 Jamalzadeh Berlin
+
+on:
+  push:
+    branches:
+      - runs/almanyar-20261129-12-jamalzadeh-berlin
+    paths:
+      - .github/workflows/almanyar-20261129-12-jamalzadeh.yml
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REEL_ID: almanyar-20261129-12-jamalzadeh-berlin
+      VOICE_ID: PEdcOLzbXYhL8IKOswXB
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg curl jq fonts-noto-core
+          python -m pip install --upgrade pillow arabic-reshaper python-bidi
+          mkdir -p work deliveries
+          curl -fsSL --retry 4 --retry-delay 3 \
+            https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf \
+            -o work/Vazirmatn-Bold.ttf
+      - name: Prepare verified script and sources
+        run: |
+          cat > work/scripts.json <<'JSON'
+          [
+            "فکر می‌کنی یکی از بنیان‌گذاران داستان کوتاه مدرن فارسی، چه ربطی به برلین دارد؟",
+            "محمدعلی جمال‌زاده، نویسندهٔ یکی بود یکی نبود، از سال هزار و نهصد و بیست و دو تا هزار و نهصد و سی و یک در سفارت ایران در برلین کار می‌کرد.",
+            "اما غافلگیری اینجاست: او ویلهلم تل و دون کارلوسِ فریدریش شیلر را هم به فارسی ترجمه کرد.",
+            "یعنی یکی از سازندگان نثر مدرن فارسی، خودش پلی میان ادبیات ایران و آلمان بود. این سری را دنبال کن؛ قصه‌های مشترک بیشتری داریم."
+          ]
+          JSON
+          cat > work/sources.txt <<'TXT'
+          Encyclopaedia Iranica — JAMALZADEH, MOHAMMAD-ALI i. Life:
+          https://www.iranicaonline.org/articles/jamalzadeh-i/
+          Encyclopaedia Iranica — JAMALZADEH, MOHAMMAD-ALI ii. Work:
+          https://www.iranicaonline.org/articles/jamalzadeh-ii/
+          Goethe-Institut — Goethe Medal 2013 laudatory speech:
+          https://www.goethe.de/resources/files/pdf22/Laudatio_EN.pdf
+          TXT
+      - name: Generate Aran narration
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          test -n "$ELEVENLABS_API_KEY"
+          for i in 0 1 2 3; do
+            text="$(jq -r ".[$i]" work/scripts.json)"
+            jq -n --arg text "$text" '{
+              text: $text,
+              model_id: "eleven_multilingual_v2",
+              voice_settings: {stability: 0.58, similarity_boost: 0.82, style: 0.18, use_speaker_boost: true}
+            }' > "work/request-$i.json"
+            ok=0
+            for attempt in 1 2 3 4; do
+              code="$(curl -sS -o "work/voice-$i.tmp" -w "%{http_code}" \
+                -X POST "https://api.elevenlabs.io/v1/text-to-speech/$VOICE_ID" \
+                -H "xi-api-key: $ELEVENLABS_API_KEY" \
+                -H "Content-Type: application/json" \
+                -H "Accept: audio/mpeg" \
+                --data-binary @"work/request-$i.json" || true)"
+              if [ "$code" = "200" ] && ffprobe -v error "work/voice-$i.tmp" >/dev/null 2>&1; then
+                mv "work/voice-$i.tmp" "work/voice-$i.mp3"
+                ok=1
+                break
+              fi
+              echo "TTS scene $i attempt $attempt failed with HTTP $code"
+              sleep $((attempt * 2))
+            done
+            test "$ok" = "1"
+          done
+      - name: Create four distinct navy and yellow scenes
+        run: |
+          cat > work/draw.py <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import arabic_reshaper
+          from bidi.algorithm import get_display
+          import math, os
+
+          W,H=1080,1920
+          NAVY=(8,26,54); NAVY2=(14,44,82); YELLOW=(255,196,31)
+          CREAM=(250,245,231); WHITE=(255,255,255); RED=(190,43,55)
+          font_path="work/Vazirmatn-Bold.ttf"
+          def rtl(s): return get_display(arabic_reshaper.reshape(s))
+          def font(n): return ImageFont.truetype(font_path,n)
+          def centered(d, text, y, f, fill=WHITE):
+              d.text((W//2,y), rtl(text), font=f, fill=fill, anchor="mm")
+          def multiline(d, lines, y, f, fill=WHITE, gap=20):
+              for line in lines:
+                  centered(d,line,y,f,fill); y += f.size+gap
+          def base():
+              im=Image.new("RGB",(W,H),NAVY); d=ImageDraw.Draw(im)
+              for y in range(H):
+                  t=y/H
+                  col=tuple(int(NAVY[i]*(1-t)+NAVY2[i]*t) for i in range(3))
+                  d.line((0,y,W,y),fill=col)
+              d.rectangle((0,0,W,22),fill=YELLOW)
+              d.rounded_rectangle((60,55,300,125),25,fill=YELLOW)
+              d.text((180,90),"ALMANYAR",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",30),fill=NAVY,anchor="mm")
+              return im,d
+          # Scene 1: portrait, books and Berlin skyline
+          im,d=base()
+          d.ellipse((280,255,800,775),fill=(204,151,104),outline=YELLOW,width=12)
+          d.polygon([(340,390),(410,260),(470,350),(540,220),(610,350),(690,270),(740,420)],fill=(40,39,42))
+          d.ellipse((410,440,485,515),fill=WHITE); d.ellipse((595,440,670,515),fill=WHITE)
+          d.ellipse((438,462,466,500),fill=NAVY); d.ellipse((623,462,651,500),fill=NAVY)
+          d.arc((420,560,660,690),0,180,fill=(100,40,30),width=12)
+          # Brandenburg gate silhouette
+          d.rectangle((105,780,975,1030),fill=(21,34,55))
+          for x in range(160,900,140): d.rectangle((x,700,x+55,980),fill=YELLOW)
+          d.polygon([(120,700),(540,550),(960,700)],fill=YELLOW)
+          multiline(d,["جمال‌زاده","در قلب برلین"],1160,font(104),YELLOW,28)
+          centered(d,"یک پیوند ادبی که کمتر شنیده‌ای",1455,font(49),CREAM)
+          centered(d,"داستان مشترک ایران و آلمان",1775,font(38),CREAM)
+          im.save("work/scene-0.png")
+
+          # Scene 2: embassy desk, calendar, Berlin/Iran route
+          im,d=base()
+          d.rounded_rectangle((100,240,980,1100),50,fill=(239,227,197))
+          d.rectangle((180,760,900,1040),fill=(118,70,39))
+          d.rectangle((320,400,760,760),fill=WHITE,outline=NAVY,width=10)
+          centered(d,"سفارت ایران در برلین",470,font(55),NAVY)
+          centered(d,"۱۹۲۲ ← ۱۹۳۱",590,font(72),RED)
+          # ink pen and pages
+          d.polygon([(250,830),(650,940),(630,980),(230,870)],fill=NAVY)
+          d.ellipse((690,850,820,980),fill=YELLOW,outline=NAVY,width=8)
+          d.line((760,915,880,790),fill=NAVY,width=18)
+          multiline(d,["نه سال","در سفارت ایران"],1190,font(98),YELLOW,28)
+          centered(d,"مترجم و مسئول امور دانشجویان",1480,font(48),CREAM)
+          centered(d,"برلین؛ بخشی از زندگی یک نویسنده ایرانی",1770,font(36),CREAM)
+          im.save("work/scene-1.png")
+
+          # Scene 3: Schiller books and arrow
+          im,d=base()
+          d.rounded_rectangle((120,250,960,1050),55,fill=(247,239,215))
+          # two books
+          d.rounded_rectangle((210,350,500,930),25,fill=(158,37,49),outline=YELLOW,width=10)
+          d.rounded_rectangle((580,350,870,930),25,fill=NAVY2,outline=YELLOW,width=10)
+          d.text((355,540),"WILHELM",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",44),fill=WHITE,anchor="mm")
+          d.text((355,610),"TELL",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",60),fill=WHITE,anchor="mm")
+          d.text((725,540),"DON",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",50),fill=WHITE,anchor="mm")
+          d.text((725,610),"CARLOS",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",48),fill=WHITE,anchor="mm")
+          d.line((300,810,820,470),fill=YELLOW,width=18)
+          d.polygon([(820,470),(765,480),(805,530)],fill=YELLOW)
+          multiline(d,["شیلر را","فارسی کرد"],1190,font(104),YELLOW,25)
+          centered(d,"ویلهلم تل و دون کارلوس",1480,font(52),CREAM)
+          centered(d,"ترجمه؛ پلی میان دو ادبیات",1770,font(38),CREAM)
+          im.save("work/scene-2.png")
+
+          # Scene 4: bridge of books between Iran and Germany
+          im,d=base()
+          # Sun/moon and river
+          d.ellipse((760,190,930,360),fill=YELLOW)
+          d.polygon([(0,900),(240,620),(430,860),(650,520),(1080,930),(1080,1130),(0,1130)],fill=(31,71,98))
+          d.rectangle((0,1040,1080,1180),fill=(20,110,145))
+          # bridge
+          d.arc((130,620,950,1200),180,360,fill=YELLOW,width=55)
+          for x in [260,440,620,800]: d.line((x,930,x,1130),fill=YELLOW,width=30)
+          # book flags
+          d.rectangle((125,700,340,850),fill=(32,132,86)); d.rectangle((125,750,340,800),fill=WHITE); d.rectangle((125,800,340,850),fill=RED)
+          d.rectangle((740,700,955,750),fill=(20,20,20)); d.rectangle((740,750,955,800),fill=RED); d.rectangle((740,800,955,850),fill=YELLOW)
+          multiline(d,["یک پل ادبی","میان دو کشور"],1230,font(94),YELLOW,25)
+          centered(d,"از «یکی بود یکی نبود» تا شیلر",1510,font(48),CREAM)
+          centered(d,"برای قصه‌های مشترک بعدی دنبال کن",1770,font(40),CREAM)
+          im.save("work/scene-3.png")
+          PY
+          python work/draw.py
+      - name: Render and validate MP4
+        run: |
+          : > work/concat.txt
+          for i in 0 1 2 3; do
+            adur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "work/voice-$i.mp3")"
+            dur="$(python -c "print(round(float('$adur')+0.55,3))")"
+            ffmpeg -y -loop 1 -i "work/scene-$i.png" -i "work/voice-$i.mp3" \
+              -filter_complex "[0:v]scale=1120:1991,zoompan=z='min(zoom+0.00045,1.035)':d=1:s=1080x1920:fps=30,format=yuv420p[v];[1:a]apad=pad_dur=1[a]" \
+              -map "[v]" -map "[a]" -t "$dur" -c:v libx264 -preset medium -crf 18 -c:a aac -b:a 192k \
+              -movflags +faststart "work/part-$i.mp4"
+            echo "file 'part-$i.mp4'" >> work/concat.txt
+          done
+          (cd work && ffmpeg -y -f concat -safe 0 -i concat.txt -c copy "../deliveries/$REEL_ID.mp4")
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "deliveries/$REEL_ID.mp4")" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "deliveries/$REEL_ID.mp4")" = "1920"
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "deliveries/$REEL_ID.mp4" | grep -q aac
+          ffmpeg -v error -i "deliveries/$REEL_ID.mp4" -f null -
+          duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "deliveries/$REEL_ID.mp4")"
+          sha256sum "deliveries/$REEL_ID.mp4" | tee work/sha256.txt
+          echo "duration=$duration"
+      - name: Upload QA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: almanyar-20261129-12-jamalzadeh-berlin
+          path: |
+            deliveries/almanyar-20261129-12-jamalzadeh-berlin.mp4
+            work/scene-*.png
+            work/sources.txt
+            work/sha256.txt
+          retention-days: 14
+      - name: Commit delivery
+        run: |
+          git config user.name "almanyar-reels-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add "deliveries/$REEL_ID.mp4"
+          git commit -m "Add Almanyar Jamalzadeh Berlin reel for 2026-11-29 12:00"
+          git push
