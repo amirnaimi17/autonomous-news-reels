@@ -1,0 +1,41 @@
+name: Avicenna Aran Persian voice
+on:
+  push:
+    branches: [runs/avicenna-aran-20261201]
+    paths: [.github/workflows/avicenna-aran-20261201.yml]
+permissions:
+  contents: write
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Persian voice
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          set -eu
+          mkdir -p deliveries
+          jq -n --arg text 'می‌دونستی یه دانشمند ایرانی، قرن‌ها روی آموزش پزشکی توی اروپا تأثیر گذاشته؟ دارم از ابن‌سینا حرف می‌زنم؛ همون کسی که اروپایی‌ها به اسم آویسِنا می‌شناسنش. کتاب قانون در پزشکیِ ابن‌سینا به لاتین ترجمه شد و برای چندین قرن، یکی از منابع مهم آموزش پزشکی توی اروپا بود. فکرشو بکن! زمانی که هنوز پزشکی مدرن به وجود نیومده بود، دانشجوهای اروپایی از نوشته‌های یه دانشمند ایرانی پزشکی یاد می‌گرفتن. اگه از این داستان‌های کمترشنیده‌شده خوشت میاد، آلمانیار رو دنبال کن.' '{text:$text,model_id:"eleven_v3",language_code:"fa",voice_settings:{stability:0.5}}' > request.json
+          ok=0
+          for attempt in 1 2 3 4; do
+            code="$(curl -sS --max-time 120 -o voice.tmp -w '%{http_code}' -X POST 'https://api.elevenlabs.io/v1/text-to-speech/PEdcOLzbXYhL8IKOswXB' -H "xi-api-key: $ELEVENLABS_API_KEY" -H 'Content-Type: application/json' --data-binary @request.json || true)"
+            echo "Voice attempt $attempt HTTP $code"
+            if [ "$code" = 200 ]; then mv voice.tmp deliveries/avicenna-aran-fa.mp3; ok=1; break; fi
+            case "$code" in 000|408|429|5*) sleep 3;; *) exit 1;; esac
+          done
+          test "$ok" = 1
+          test -s deliveries/avicenna-aran-fa.mp3
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg >/dev/null
+          ffmpeg -v error -i deliveries/avicenna-aran-fa.mp3 -f null -
+          ffprobe -v error -show_entries format=duration,size -of json deliveries/avicenna-aran-fa.mp3
+          git config user.name almanyar-reels-bot
+          git config user.email actions@users.noreply.github.com
+          git add deliveries/avicenna-aran-fa.mp3
+          git commit -m 'Add Avicenna Persian narration'
+          git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avicenna-aran-fa
+          path: deliveries/avicenna-aran-fa.mp3
