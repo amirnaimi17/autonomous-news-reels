@@ -1,0 +1,159 @@
+name: Housing motion preview
+
+on:
+  push:
+    branches:
+      - runs/housing-motion-preview-20261201
+    paths:
+      - .github/workflows/housing-motion-preview-20261201.yml
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REEL_ID: housing-motion-preview-20261201
+      VOICE_ID: PEdcOLzbXYhL8IKOswXB
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg curl jq fonts-noto-core
+          python -m pip install --upgrade pillow arabic-reshaper python-bidi
+          mkdir -p work deliveries
+          curl -fsSL --retry 4 --retry-delay 3 \
+            https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf \
+            -o work/Vazirmatn-Bold.ttf
+      - name: Prepare verified script and sources
+        run: |
+          cat > work/scripts.json <<'JSON'
+          [
+            "فکر می‌کنی بیشتر مردم آلمان خونه‌ی خودشون رو دارن؟ اتفاقاً برعکسه!",
+            "طبق آمار یورواستات برای سال دو هزار و بیست و پنج، پنجاه و سه درصد مردم آلمان مستأجرن.",
+            "یعنی چهل و هفت درصد توی خونه‌ی ملکی زندگی می‌کنن. آلمان تنها کشور اتحادیه‌ی اروپاست که مستأجرها توش اکثریتن.",
+            "حالا تو بگو، اگه توی آلمان زندگی کنی، ترجیح می‌دی خونه بخری یا اجاره کنی؟"
+          ]
+          JSON
+          cat > work/sources.txt <<'TXT'
+          https://ec.europa.eu/eurostat/web/interactive-publications/housing-2026
+          TXT
+      - name: Generate Aran narration
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          test -n "$ELEVENLABS_API_KEY"
+          for i in 0 1 2 3; do
+            text="$(jq -r ".[$i]" work/scripts.json)"
+            jq -n --arg text "$text" '{
+              text: $text,
+              model_id: "eleven_v3", language_code: "fa",
+              voice_settings: {stability: 0.5}
+            }' > "work/request-$i.json"
+            ok=0
+            for attempt in 1 2 3 4; do
+              code="$(curl -sS -o "work/voice-$i.tmp" -w "%{http_code}" \
+                -X POST "https://api.elevenlabs.io/v1/text-to-speech/$VOICE_ID" \
+                -H "xi-api-key: $ELEVENLABS_API_KEY" \
+                -H "Content-Type: application/json" \
+                -H "Accept: audio/mpeg" \
+                --data-binary @"work/request-$i.json" || true)"
+              if [ "$code" = "200" ] && ffprobe -v error "work/voice-$i.tmp" >/dev/null 2>&1; then
+                mv "work/voice-$i.tmp" "work/voice-$i.mp3"
+                ok=1
+                break
+              fi
+              echo "TTS scene $i attempt $attempt failed with HTTP $code"
+              sleep $((attempt * 2))
+            done
+            test "$ok" = "1"
+          done
+      - name: Render animated editorial graphics
+        run: |
+          cat > work/motion.py <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          import subprocess,math
+          W,H=1080,1920
+          cream="#F7F1E5"; navy="#102C45"; gold="#E6AD32"; teal="#247C79"
+          def font(n):return ImageFont.truetype("work/Vazirmatn-Bold.ttf",n)
+          def frame(i,t):
+              im=Image.new("RGB",(W,H),cream);d=ImageDraw.Draw(im)
+              def txt(s,y,n=64,col=navy,x=540):
+                  d.text((x,y),s,font=font(n),fill=col,anchor="mm",direction="rtl",language="fa")
+              p=min(1,max(0,t/1.6));p=1-(1-p)**3
+              d.rectangle((0,0,1080,23),fill=navy)
+              d.rounded_rectangle((70,70,380,145),20,fill=navy);txt("آلمانیار",107,38,cream,225)
+              txt("اقتصاد زندگی",110,37,teal,865)
+              d.line((75,185,1005,185),fill="#D8CEBC",width=3)
+              titles=[("آلمان؛ کشور مستأجرها؟","بیشتر مردم خانه ندارند؟"),("۵۳٪ جمعیت آلمان","در خانه اجاره‌ای زندگی می‌کنند"),("اجاره یا مالکیت؟","آلمان در سال ۲۰۲۵"),("انتخاب شما چیست؟","خرید خانه یا اجاره؟")]
+              txt(titles[i][0],290,73);txt(titles[i][1],410,45)
+              if i==0:
+                  for k in range(3):
+                      x=175+k*245;y=int(950-180*p)+k*35
+                      d.rounded_rectangle((x,y,x+180,1250),12,fill=[navy,teal,gold][k])
+                      for row in range(3):
+                          for col in range(2):
+                              yy=y+40+row*85
+                              d.rectangle((x+30+col*70,yy,x+73+col*70,yy+48),fill=cream)
+                  txt("واقعیت متفاوت است!",1420,64,teal)
+              elif i==1:
+                  n=int(53*p);txt(str(n).translate(str.maketrans("0123456789","۰۱۲۳۴۵۶۷۸۹"))+"٪",795,220,teal)
+                  d.rounded_rectangle((120,1080,960,1170),40,fill="#DDD6C9")
+                  if p>0.02:d.rounded_rectangle((120,1080,120+840*.53*p,1170),40,fill=teal)
+                  txt("مستأجر",1330,75)
+              elif i==2:
+                  for k,(v,label,col) in enumerate([(53,"مستأجر",teal),(47,"مالک‌نشین",navy)]):
+                      y=660+330*k
+                      txt(label,y,56)
+                      d.rounded_rectangle((120,y+75,960,y+165),35,fill="#DDD6C9")
+                      if p>0.02:d.rounded_rectangle((120,y+75,120+840*v/100*p,y+165),35,fill=col)
+                      txt(str(v).translate(str.maketrans("0123456789","۰۱۲۳۴۵۶۷۸۹"))+"٪",y+225,76,col)
+              else:
+                  for k,(label,col) in enumerate([("خرید",navy),("اجاره",teal)]):
+                      x=90+470*k;y=int(780-120*p)
+                      d.rounded_rectangle((x,y,x+430,y+440),45,fill=col)
+                      d.polygon([(x+70,y+170),(x+215,y+65),(x+360,y+170)],fill=cream)
+                      d.rectangle((x+105,y+170,x+325,y+310),fill=cream)
+                      d.rectangle((x+190,y+230,x+240,y+310),fill=gold)
+                      txt(label,y+365,50,cream,x+215)
+                  txt("نظرت رو برامون بنویس",1450,55)
+              d.line((75,1640,1005,1640),fill="#D8CEBC",width=3)
+              txt("Eurostat | ۲۰۲۵",1710,36)
+              txt("زندگی در آلمان | آلمانیار",1790,37,teal)
+              return im
+          for i in range(4):
+              dur=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",f"work/voice-{i}.mp3"]))
+              n=math.ceil((dur+.35)*24)
+              cmd=["ffmpeg","-y","-v","error","-f","rawvideo","-pix_fmt","rgb24","-s","1080x1920","-r","24","-i","-","-i",f"work/voice-{i}.mp3","-af","apad","-t",str(n/24),"-c:v","libx264","-preset","fast","-crf","20","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k",f"work/part-{i}.mp4"]
+              proc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
+              for f in range(n):proc.stdin.write(frame(i,f/24).tobytes())
+              proc.stdin.close()
+              assert proc.wait()==0
+              frame(i,2).save(f"work/scene-{i}.png")
+          PY
+          python work/motion.py
+          printf "file 'part-0.mp4'\nfile 'part-1.mp4'\nfile 'part-2.mp4'\nfile 'part-3.mp4'\n" > work/concat.txt
+          (cd work && ffmpeg -y -f concat -safe 0 -i concat.txt -c copy "../deliveries/$REEL_ID.mp4")
+          ffmpeg -v error -i "deliveries/$REEL_ID.mp4" -f null -
+          ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of json "deliveries/$REEL_ID.mp4"
+          sha256sum "deliveries/$REEL_ID.mp4" | tee work/sha256.txt
+      - name: Upload QA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: housing-motion-preview-20261201
+          path: |
+            deliveries/housing-motion-preview-20261201.mp4
+            work/scene-*.png
+            work/sources.txt
+            work/sha256.txt
+          retention-days: 14
+      - name: Commit delivery
+        run: |
+          git config user.name "almanyar-reels-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add "deliveries/$REEL_ID.mp4"
+          git commit -m "Fix Persian layout in Almanyar Jamalzadeh Berlin reel"
+          git push
