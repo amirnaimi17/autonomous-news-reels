@@ -1,0 +1,29 @@
+{
+  "checked_on": "2026-12-02",
+  "story_sources": [
+    "https://www.bpb.de/kurz-knapp/lexika/islam-lexikon/281774/rueckert-friedrich/",
+    "https://www.literaturportal-bayern.de/lexikon/nachlaesse/bestaende/friedrich-rueckert-4"
+  ],
+  "image_sources": [
+    {
+      "url": "https://commons.wikimedia.org/wiki/File:Friedrich_R%C3%BCckert.jpg",
+      "license": "Public Domain"
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/File:Merz_nach_Barth_Portrait_Friedrich_R%C3%BCckert.jpg",
+      "license": "Public Domain"
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/File:Friedrich_Rueckert_(Carl_Barth).jpg",
+      "license": "Public Domain"
+    },
+    {
+      "url": "https://www.metmuseum.org/art/collection/search/446547",
+      "license": "CC0"
+    },
+    {
+      "url": "https://www.metmuseum.org/art/collection/search/453385",
+      "license": "CC0"
+    }
+  ]
+}
