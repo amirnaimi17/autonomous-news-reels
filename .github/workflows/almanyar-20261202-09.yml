@@ -1,0 +1,221 @@
+name: Almanyar digital product liability 20261202 09
+
+on:
+  push:
+    branches:
+      - runs/almanyar-20261202-09-digital-liability
+    paths:
+      - .github/workflows/almanyar-20261202-09.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      REEL_ID: almanyar-20261202-09-digital-liability
+      VOICE_ID: PEdcOLzbXYhL8IKOswXB
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install media dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg curl jq fonts-noto-core >/dev/null
+          python -m pip install --quiet Pillow==11.3.0
+          mkdir -p work deliveries
+          curl -fsSL --retry 4 --retry-delay 3 \
+            https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf \
+            -o work/Vazirmatn-Bold.ttf
+
+      - name: Generate approved Aran narration
+        env:
+          ELEVENLABS_API_KEY: \${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          set -eu
+          jq -n --arg text 'اگه یه نرم‌افزار یا ابزار هوش مصنوعی توی آلمان معیوب باشه و واقعاً بهت خسارت بزنه، از نهم دسامبر پیگیری حقوقی روشن‌تر می‌شه. قانون مسئولیت محصول به‌روز شده و حالا نرم‌افزار و هوش مصنوعی رو هم جزو محصول حساب می‌کنه. یعنی در شرایط مشخص، سازنده یا بعضی شرکت‌های زنجیرهٔ فروش می‌تونن بابت خسارتی که محصول معیوب ایجاد کرده مسئول باشن. اما حواست باشه: هر باگ ساده‌ای غرامت نداره؛ باید نقص محصول و خسارت واقعی ثابت بشه. این تغییر از نهم دسامبر دو هزار و بیست‌وشش اجرا می‌شه. آلمانیار رو دنبال کن تا قانون‌های مهم آلمان رو ساده برات بگیم.' \
+            '{text:$text,model_id:"eleven_v3",language_code:"fa",voice_settings:{stability:0.55,similarity_boost:0.75}}' > work/request.json
+          ok=0
+          for attempt in 1 2 3 4; do
+            code="$(curl -sS --max-time 150 -o work/voice.tmp -w '%{http_code}' \
+              -X POST "https://api.elevenlabs.io/v1/text-to-speech/$VOICE_ID" \
+              -H "xi-api-key: $ELEVENLABS_API_KEY" \
+              -H 'Content-Type: application/json' \
+              --data-binary @work/request.json || true)"
+            echo "Voice attempt $attempt returned HTTP $code"
+            if [ "$code" = 200 ]; then
+              mv work/voice.tmp work/narration.mp3
+              ok=1
+              break
+            fi
+            case "$code" in
+              000|408|425|429|500|502|503|504) sleep $((attempt * 3));;
+              *) echo "Permanent ElevenLabs failure"; exit 1;;
+            esac
+          done
+          test "$ok" = 1
+          test -s work/narration.mp3
+          ffmpeg -v error -i work/narration.mp3 -f null -
+          ffprobe -v error -show_entries format=duration,size -of json work/narration.mp3
+
+      - name: Create five original visual scenes
+        run: |
+          cat > work/draw.py <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import math
+
+          W,H=1080,1920
+          NAVY=(8,27,56); NAVY2=(15,48,88); YELLOW=(255,196,31)
+          CREAM=(249,245,232); WHITE=(255,255,255); BLUE=(61,147,214)
+          RED=(214,69,76); GREEN=(55,174,132)
+          FONT="work/Vazirmatn-Bold.ttf"
+          def f(n): return ImageFont.truetype(FONT,n)
+          def text(d, s, xy, size, fill, anchor="mm"):
+              d.text(xy,s,font=f(size),fill=fill,anchor=anchor,direction="rtl",language="fa")
+          def bg():
+              im=Image.new("RGB",(W,H),NAVY); d=ImageDraw.Draw(im)
+              for y in range(H):
+                  t=y/H
+                  c=tuple(int(NAVY[i]*(1-t)+NAVY2[i]*t) for i in range(3))
+                  d.line((0,y,W,y),fill=c)
+              d.rectangle((0,0,W,22),fill=YELLOW)
+              d.rounded_rectangle((64,58,306,130),26,fill=YELLOW)
+              d.text((185,94),"ALMANYAR",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",30),fill=NAVY,anchor="mm")
+              return im,d
+          def footer(d):
+              text(d,"خبرهای مهم آلمان، ساده و کوتاه",(540,1780),38,CREAM)
+          scenes=[]
+          # 1: cover, broken digital shield
+          im,d=bg()
+          d.rounded_rectangle((90,220,990,1080),50,fill=CREAM)
+          d.polygon([(540,315),(780,400),(745,750),(540,955),(335,750),(300,400)],fill=BLUE)
+          d.line((540,420,505,555,575,680,525,850),fill=YELLOW,width=30,joint="curve")
+          d.ellipse((680,650,815,785),fill=RED)
+          d.line((708,678,787,757),fill=WHITE,width=18); d.line((787,678,708,757),fill=WHITE,width=18)
+          text(d,"هوش مصنوعی هم",(540,1220),84,YELLOW)
+          text(d,"«محصول» حساب می‌شه؟",(540,1325),76,WHITE)
+          text(d,"از ۹ دسامبر ۲۰۲۶",(540,1480),50,CREAM)
+          footer(d); scenes.append(im)
+
+          # 2: software and AI enter the law
+          im,d=bg()
+          d.rounded_rectangle((90,220,990,1080),50,fill=CREAM)
+          d.rounded_rectangle((165,340,585,845),28,fill=(27,38,61))
+          for y,w,c in [(430,290,BLUE),(515,240,GREEN),(600,320,YELLOW),(685,205,RED)]:
+              d.rounded_rectangle((225,y,225+w,y+24),12,fill=c)
+          d.ellipse((650,360,900,610),fill=BLUE)
+          d.text((775,485),"AI",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",100),fill=WHITE,anchor="mm")
+          d.rounded_rectangle((635,690,915,865),28,outline=NAVY,width=14)
+          for x in range(680,880,50): d.line((x,705,x,850),fill=NAVY,width=8)
+          text(d,"نرم‌افزار و هوش مصنوعی",(540,1225),70,YELLOW)
+          text(d,"وارد قانون مسئولیت محصول",(540,1335),62,WHITE)
+          text(d,"قانون به‌روز شده",(540,1490),48,CREAM)
+          footer(d); scenes.append(im)
+
+          # 3: liability chain
+          im,d=bg()
+          d.rounded_rectangle((90,220,990,1080),50,fill=CREAM)
+          xs=[250,540,830]; labels=["سازنده","واردکننده","فروشنده"]
+          cols=[BLUE,YELLOW,GREEN]
+          for x,label,col in zip(xs,labels,cols):
+              d.ellipse((x-105,380,x+105,590),fill=col)
+              d.rounded_rectangle((x-125,640,x+125,800),25,fill=NAVY2)
+              text(d,label,(x,720),38,WHITE)
+          d.line((355,485,435,485),fill=NAVY,width=18)
+          d.line((645,485,725,485),fill=NAVY,width=18)
+          text(d,"در شرایط مشخص",(540,1190),74,YELLOW)
+          text(d,"شرکت مسئول خسارت می‌شه",(540,1310),68,WHITE)
+          text(d,"بسته به نقش شرکت در زنجیرهٔ فروش",(540,1470),42,CREAM)
+          footer(d); scenes.append(im)
+
+          # 4: not every bug
+          im,d=bg()
+          d.rounded_rectangle((90,220,990,1080),50,fill=CREAM)
+          d.rounded_rectangle((180,330,900,900),42,fill=(27,38,61))
+          d.ellipse((265,460,465,660),fill=RED)
+          d.line((315,510,415,610),fill=WHITE,width=25)
+          d.line((415,510,315,610),fill=WHITE,width=25)
+          d.ellipse((615,460,815,660),fill=GREEN)
+          d.line((655,565,720,625,785,505),fill=WHITE,width=25,joint="curve")
+          text(d,"باگ ساده",(365,760),42,WHITE)
+          text(d,"نقص + خسارت",(715,760),42,WHITE)
+          text(d,"هر باگ یعنی غرامت؟",(540,1190),76,YELLOW)
+          text(d,"نه!",(540,1310),100,WHITE)
+          text(d,"نقص محصول و خسارت واقعی باید ثابت بشه",(540,1480),46,CREAM)
+          footer(d); scenes.append(im)
+
+          # 5: calendar and CTA
+          im,d=bg()
+          d.rounded_rectangle((90,220,990,1080),50,fill=CREAM)
+          d.rounded_rectangle((265,320,815,900),42,fill=WHITE,outline=YELLOW,width=18)
+          d.rectangle((265,320,815,470),fill=RED)
+          d.text((540,405),"DEZEMBER",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",54),fill=WHITE,anchor="mm")
+          d.text((540,660),"9",font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",250),fill=NAVY,anchor="mm")
+          text(d,"از ۹ دسامبر اجرا می‌شه",(540,1210),72,YELLOW)
+          text(d,"قانون‌های آلمان، ساده و کوتاه",(540,1350),54,WHITE)
+          d.rounded_rectangle((270,1480,810,1595),45,fill=YELLOW)
+          text(d,"آلمانیار رو دنبال کن",(540,1538),50,NAVY)
+          footer(d); scenes.append(im)
+
+          for i,im in enumerate(scenes):
+              im.save(f"work/scene-{i}.png",quality=95)
+          PY
+          python work/draw.py
+
+      - name: Render and validate final MP4
+        run: |
+          set -eu
+          audio_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 work/narration.mp3)"
+          scene_duration="$(python -c "print(float('$audio_duration')/5 + 0.08)")"
+          : > work/concat.txt
+          for i in 0 1 2 3 4; do
+            ffmpeg -y -loop 1 -i "work/scene-$i.png" -t "$scene_duration" \
+              -vf "zoompan=z='min(zoom+0.00055,1.05)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,format=yuv420p" \
+              -c:v libx264 -preset fast -crf 18 "work/part-$i.mp4" >/dev/null 2>&1
+            echo "file 'part-$i.mp4'" >> work/concat.txt
+          done
+          (cd work && ffmpeg -y -f concat -safe 0 -i concat.txt -i narration.mp3 \
+            -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest -movflags +faststart \
+            "../deliveries/$REEL_ID.mp4" >/dev/null 2>&1)
+          test -s "deliveries/$REEL_ID.mp4"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "deliveries/$REEL_ID.mp4")" = 1080
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "deliveries/$REEL_ID.mp4")" = 1920
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "deliveries/$REEL_ID.mp4" | grep -q aac
+          ffmpeg -v error -i "deliveries/$REEL_ID.mp4" -f null -
+          ffmpeg -y -v error -i "deliveries/$REEL_ID.mp4" -vf "fps=1/5,scale=270:-1,tile=5x2" -frames:v 1 work/contact-sheet.jpg
+          sha256sum "deliveries/$REEL_ID.mp4" | tee work/sha256.txt
+          ffprobe -v error -show_entries format=duration,size -of json "deliveries/$REEL_ID.mp4" | tee work/media.json
+
+      - name: Record verified source
+        run: |
+          jq -n \
+            --arg source "https://www.bundesregierung.de/breg-de/aktuelles/neuregelungen-dezember-2026-2462734" \
+            --arg checked "2026-12-02" \
+            --arg note "Official German federal government overview; digital product liability applies from 2026-12-09." \
+            '{sources:[$source],checked_on:$checked,note:$note}' \
+            > deliveries/almanyar-20261202-09-digital-liability-sources.json
+
+      - name: Upload QA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: almanyar-20261202-09-digital-liability
+          path: |
+            deliveries/almanyar-20261202-09-digital-liability.mp4
+            deliveries/almanyar-20261202-09-digital-liability-sources.json
+            work/scene-*.png
+            work/contact-sheet.jpg
+            work/sha256.txt
+            work/media.json
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Commit delivery
+        run: |
+          git config user.name "almanyar-reels-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add deliveries/almanyar-20261202-09-digital-liability.mp4 \
+                  deliveries/almanyar-20261202-09-digital-liability-sources.json
+          git commit -m "Add digital product liability Reel"
+          git push
