@@ -80,6 +80,27 @@ export ELEVENLABS_API_KEY=...   # from your private shell / .env, never commit
 
 Do not set `REEL_PAID_GENERATION=true` for a voice-only check: that path also attempts Remotion video render. Prefer `speak-narration`.
 
+### Shared Aran narration in GitHub Actions
+
+For Reel production in this repository, call the shared action after checkout and Python setup. It takes the final Persian text and the MP3 destination. The existing ElevenLabs client sets Aran, `eleven_v4`, `fa`, speed `1.0`, style `0`, and text normalization `off`, matching the approved Berlin sample.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: actions/setup-python@v5
+  with:
+    python-version: '3.12'
+- run: python -m pip install .
+# The earlier script step in your job supplies the final narration output.
+- uses: ./.github/actions/aran-narration
+  with:
+    text: ${{ steps.script.outputs.narration }}
+    output_path: work/narration.mp3
+  env:
+    ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+```
+
+A live call incurs ElevenLabs usage. Review the resulting MP3 for Iranian Persian pronunciation and completeness before rendering. If production narration fails, follow the Reel retry policy using the same profile. Report the failure if the approved voice remains unavailable.
+
 ### Phase 5 Remotion render
 
 Isolated render (no OpenAI, no ElevenLabs). Needs a local `story_package.json` and an MP3:

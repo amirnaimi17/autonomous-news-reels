@@ -1,0 +1,28 @@
+name: Almanyar Aran narration
+description: Generate an MP3 with the repository's approved Persian Aran profile.
+inputs:
+  text:
+    description: Final Persian narration text.
+    required: true
+  output_path:
+    description: Destination MP3 path in the checked-out workspace.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Generate the approved Aran voice
+      shell: bash
+      env:
+        NARRATION_TEXT: ${{ inputs.text }}
+        NARRATION_OUTPUT: ${{ inputs.output_path }}
+      run: |
+        set -euo pipefail
+        : "${ELEVENLABS_API_KEY:?Configure the ElevenLabs GitHub Actions secret}"
+        : "${NARRATION_OUTPUT:?Provide an output path for the MP3}"
+        # This action runs after checkout and installation of the repository.
+        python -m app.cli speak-narration \
+          --text="$NARRATION_TEXT" \
+          --out="$NARRATION_OUTPUT" \
+          --voice-id=PEdcOLzbXYhL8IKOswXB \
+          --approve
+        test -s "$NARRATION_OUTPUT"
