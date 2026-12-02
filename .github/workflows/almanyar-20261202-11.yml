@@ -22,11 +22,27 @@ jobs:
           python -m pip install --quiet Pillow==11.3.0
           mkdir -p work/assets deliveries
           curl -fsSL --retry 4 https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf -o work/Vazirmatn-Bold.ttf
-          curl -fsSL --retry 4 "https://commons.wikimedia.org/wiki/Special:Redirect/file/Friedrich%20R%C3%BCckert.jpg?width=1400" -o work/assets/r1.jpg
-          curl -fsSL --retry 4 "https://commons.wikimedia.org/wiki/Special:Redirect/file/Merz%20nach%20Barth%20Portrait%20Friedrich%20R%C3%BCckert.jpg?width=1400" -o work/assets/r2.jpg
-          curl -fsSL --retry 4 "https://commons.wikimedia.org/wiki/Special:Redirect/file/Friedrich%20Rueckert%20%28Carl%20Barth%29.jpg?width=1400" -o work/assets/r3.jpg
-          curl -fsSL --retry 4 https://images.metmuseum.org/CRDImages/is/original/DP299180.jpg -o work/assets/met.jpg
-          curl -fsSL --retry 4 "https://tile.loc.gov/image-services/iiif/service:amed:amedlplmp-m072:0001/full/pct:75/0/default.jpg" -o work/assets/loc.jpg
+          commons_image() {
+            title="$1"; out="$2"
+            url="$(curl -fsSG --retry 4 "https://commons.wikimedia.org/w/api.php" \
+              --data-urlencode action=query --data-urlencode "titles=File:$title" \
+              --data-urlencode prop=imageinfo --data-urlencode iiprop=url \
+              --data-urlencode iiurlwidth=1400 --data-urlencode format=json \
+              | jq -r '.query.pages[].imageinfo[0].thumburl // .query.pages[].imageinfo[0].url')"
+            test -n "$url"; test "$url" != null
+            curl -fsSL --retry 4 "$url" -o "$out"
+          }
+          met_image() {
+            id="$1"; out="$2"
+            url="$(curl -fsSL --retry 4 "https://collectionapi.metmuseum.org/public/collection/v1/objects/$id" | jq -r '.primaryImage')"
+            test -n "$url"; test "$url" != null
+            curl -fsSL --retry 4 "$url" -o "$out"
+          }
+          commons_image "Friedrich Rückert.jpg" work/assets/r1.jpg
+          commons_image "Merz nach Barth Portrait Friedrich Rückert.jpg" work/assets/r2.jpg
+          commons_image "Friedrich Rueckert (Carl Barth).jpg" work/assets/r3.jpg
+          met_image 446547 work/assets/met.jpg
+          met_image 453385 work/assets/loc.jpg
           python - <<'PY'
           from PIL import Image
           import glob
@@ -76,7 +92,7 @@ jobs:
           data=[
           ("work/assets/met.jpg","مولانا چطور","به آلمان رسید؟","داستان یه پل ادبی|بین ایران و آلمان","The Met Open Access — CC0"),
           ("work/assets/r1.jpg","فریدریش روکرت","شاعر و مترجم آلمانی","فارسی یاد گرفت|و شعر فارسی ترجمه کرد","Wikimedia Commons — Public Domain"),
-          ("work/assets/loc.jpg","مولانا، فردوسی","سعدی، حافظ و جامی","آثار چند شاعر بزرگ فارسی|رو به آلمانی برد","Library of Congress — Public Domain"),
+          ("work/assets/loc.jpg","مولانا، فردوسی","سعدی، حافظ و جامی","آثار چند شاعر بزرگ فارسی|رو به آلمانی برد","The Met Open Access — CC0"),
           ("work/assets/r2.jpg","فقط معنی نه","وزن و قافیه هم","سعی کرد موسیقی شعر|توی ترجمه گم نشه","Wikimedia Commons — Public Domain"),
           ("work/assets/r3.jpg","یک پل ادبی","بین ایران و آلمان","به شناخته‌شدن غزل|در آلمان کمک کرد","Wikimedia Commons — Public Domain")]
           for i,x in enumerate(data): scene(i,*x)
@@ -101,7 +117,7 @@ jobs:
           ffprobe -v error -show_entries format=duration,size -of json "deliveries/$REEL_ID.mp4" | tee work/media.json
       - name: Record sources
         run: |
-          jq -n '{checked_on:"2026-12-02",story_sources:["https://www.bpb.de/kurz-knapp/lexika/islam-lexikon/281774/rueckert-friedrich/","https://www.literaturportal-bayern.de/lexikon/nachlaesse/bestaende/friedrich-rueckert-4"],image_sources:[{"url":"https://commons.wikimedia.org/wiki/File:Friedrich_R%C3%BCckert.jpg","license":"Public Domain"},{"url":"https://commons.wikimedia.org/wiki/File:Merz_nach_Barth_Portrait_Friedrich_R%C3%BCckert.jpg","license":"Public Domain"},{"url":"https://commons.wikimedia.org/wiki/File:Friedrich_Rueckert_(Carl_Barth).jpg","license":"Public Domain"},{"url":"https://www.metmuseum.org/art/collection/search/446547","license":"CC0"},{"url":"https://www.loc.gov/item/2016397707/","license":"Public Domain"}]}' > "deliveries/$REEL_ID-sources.json"
+          jq -n '{checked_on:"2026-12-02",story_sources:["https://www.bpb.de/kurz-knapp/lexika/islam-lexikon/281774/rueckert-friedrich/","https://www.literaturportal-bayern.de/lexikon/nachlaesse/bestaende/friedrich-rueckert-4"],image_sources:[{"url":"https://commons.wikimedia.org/wiki/File:Friedrich_R%C3%BCckert.jpg","license":"Public Domain"},{"url":"https://commons.wikimedia.org/wiki/File:Merz_nach_Barth_Portrait_Friedrich_R%C3%BCckert.jpg","license":"Public Domain"},{"url":"https://commons.wikimedia.org/wiki/File:Friedrich_Rueckert_(Carl_Barth).jpg","license":"Public Domain"},{"url":"https://www.metmuseum.org/art/collection/search/446547","license":"CC0"},{"url":"https://www.metmuseum.org/art/collection/search/453385","license":"CC0"}]}' > "deliveries/$REEL_ID-sources.json"
       - name: Upload QA artifact
         uses: actions/upload-artifact@v4
         with:
